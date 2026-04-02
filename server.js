@@ -9,14 +9,14 @@ app.use(express.json());
 
 // 🔐 Razorpay setup
 const razorpay = new Razorpay({
-  key_id: "rzp_test_SYJsJjK9zpXQQE",
-  key_secret: "j56lh4uNgL2bKBhhyaXFF3xK",
+  key_id: process.env.rzp_test_SYJsJjK9zpXQQE,
+  key_secret: process.env. j56lh4uNgL2bKBhhyaXFF3xK,
 });
 
 // 🧩 Create Order
 app.post("/create-order", async (req, res) => {
   try {
-    const { amount } = req.body;
+    const { amount } = req.body;      
 
     const order = await razorpay.orders.create({
       amount: amount * 100,
