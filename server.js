@@ -188,6 +188,16 @@ app.post("/verify-payment", async (req, res) => {
   }
 });
 
+app.get("/orders", async (req, res) => {
+  try {
+    const orders = await Order.find().sort({ createdAt: -1 });
+    res.json(orders);
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ error: "Failed to fetch orders" });
+  }
+});
+
 app.get("/orders/:orderId", async (req, res) => {
   try {
     const order = await Order.findOne({ orderId: req.params.orderId }).lean();
