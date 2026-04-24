@@ -23,6 +23,7 @@ const orderSchema = new mongoose.Schema(
     orderId: { type: String, required: true, unique: true },
     razorpay_order_id: { type: String, index: true },
     payment_id: String,
+    razorpay_payment_id: String,
     productName: String,
     name: { type: String, required: true },
     contact: { type: String, required: true },
@@ -132,6 +133,10 @@ app.post("/verify-payment", async (req, res) => {
       razorpay_signature,
     } = req.body;
 
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      return res.status(400).json({ error: "Missing payment verification fields" });
+    }
+
     const body = `${razorpay_order_id}|${razorpay_payment_id}`;
 
     const expectedSignature = crypto
@@ -143,45 +148,47 @@ app.post("/verify-payment", async (req, res) => {
       return res.status(400).json({ status: "invalid signature" });
     }
 
-    const order = await Order.findOneAndUpdate(
+    const updatedOrder = await Order.findOneAndUpdate(
       { razorpay_order_id },
       {
+        razorpay_payment_id,
         payment_id: razorpay_payment_id,
         status: "paid",
       },
       { new: true }
     );
 
-    if (!order) {
+    if (!updatedOrder) {
       return res.status(404).json({ error: "Order not found" });
     }
 
     try {
       if (sheetsWebhookUrl) {
         await axios.post(sheetsWebhookUrl, {
-          orderId: order.orderId,
-          razorpay_order_id: order.razorpay_order_id,
-          payment_id: order.payment_id,
-          productName: order.productName,
-          name: order.name,
-          contact: order.contact,
-          email: order.email,
-          address: order.address,
-          pincode: order.pincode,
-          jerseySize: order.jerseySize,
-          jerseyNumber: order.jerseyNumber,
-          jerseyName: order.jerseyName,
-          amount: order.amount,
-          status: order.status,
-          createdAt: order.createdAt,
-          updatedAt: order.updatedAt,
+          orderId: updatedOrder.orderId,
+          razorpay_order_id: updatedOrder.razorpay_order_id,
+          razorpay_payment_id: updatedOrder.razorpay_payment_id,
+          payment_id: updatedOrder.payment_id,
+          productName: updatedOrder.productName,
+          name: updatedOrder.name,
+          contact: updatedOrder.contact,
+          email: updatedOrder.email,
+          address: updatedOrder.address,
+          pincode: updatedOrder.pincode,
+          jerseySize: updatedOrder.jerseySize,
+          jerseyNumber: updatedOrder.jerseyNumber,
+          jerseyName: updatedOrder.jerseyName,
+          amount: updatedOrder.amount,
+          status: updatedOrder.status,
+          createdAt: updatedOrder.createdAt,
+          updatedAt: updatedOrder.updatedAt,
         });
       }
     } catch (err) {
       console.log("Sheets failed but DB safe");
     }
 
-    res.json({ status: "payment verified", order });
+    res.json({ status: "payment verified", order: updatedOrder });
   } catch (err) {
     console.log(err);
     res.status(500).json({ error: "Error verifying payment" });
