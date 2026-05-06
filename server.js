@@ -23,7 +23,6 @@ const orderSchema = new mongoose.Schema(
     orderId: { type: String, required: true, unique: true },
     razorpay_order_id: { type: String, index: true },
     payment_id: String,
-    razorpay_payment_id: String,
     productName: String,
     name: { type: String, required: true },
     contact: { type: String, required: true },
@@ -47,6 +46,12 @@ const razorpay = new Razorpay({
   key_secret: process.env.KEY_SECRET,
 });
 
+const coupons = {
+  MAX500: 500,
+  "AARAMBH@200": 200,
+  "FLAT@100": 100,
+};
+
 function generateOrderId() {
   const randomPart = crypto.randomBytes(3).toString("hex").toUpperCase();
   return `ORD${Date.now()}${randomPart}`;
@@ -56,6 +61,8 @@ app.post("/create-order", async (req, res) => {
   try {
     const {
       amount,
+      couponCode,
+      preview = false,
       productName,
       customerName,
       contact,
@@ -67,8 +74,31 @@ app.post("/create-order", async (req, res) => {
       email,
     } = req.body;
 
+    const parsedAmount = Number(amount);
+
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      return res.status(400).json({ error: "Invalid amount" });
+    }
+
+    let finalAmount = parsedAmount;
+    let discountApplied = 0;
+
+    if (couponCode) {
+      const code = couponCode.toUpperCase().trim();
+      if (coupons[code]) {
+        discountApplied = coupons[code];
+        finalAmount = parsedAmount - discountApplied;
+        if (finalAmount < 1) finalAmount = 1;
+      }
+    }
+
+    if (preview) {
+      return res.json({ finalAmount, discountApplied });
+    }
+
     if (
       !amount ||
+      !productName ||
       !customerName ||
       !contact ||
       !address ||
@@ -80,18 +110,12 @@ app.post("/create-order", async (req, res) => {
       return res.status(400).json({ error: "Missing required order fields" });
     }
 
-    const parsedAmount = Number(amount);
-
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      return res.status(400).json({ error: "Invalid amount" });
-    }
-
     const orderId = generateOrderId();
 
     const newOrder = new Order({
       orderId,
       productName,
-      amount: parsedAmount,
+      amount: finalAmount,
       name: customerName,
       contact,
       email,
@@ -106,7 +130,7 @@ app.post("/create-order", async (req, res) => {
     await newOrder.save();
 
     const razorpayOrder = await razorpay.orders.create({
-      amount: parsedAmount * 100,
+      amount: finalAmount * 100,
       currency: "INR",
       receipt: orderId,
     });
@@ -118,6 +142,8 @@ app.post("/create-order", async (req, res) => {
       ...razorpayOrder,
       key: process.env.KEY_ID,
       orderId,
+      finalAmount,
+      discountApplied,
     });
   } catch (err) {
     console.log(err);
@@ -133,10 +159,6 @@ app.post("/verify-payment", async (req, res) => {
       razorpay_signature,
     } = req.body;
 
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      return res.status(400).json({ error: "Missing payment verification fields" });
-    }
-
     const body = `${razorpay_order_id}|${razorpay_payment_id}`;
 
     const expectedSignature = crypto
@@ -148,47 +170,45 @@ app.post("/verify-payment", async (req, res) => {
       return res.status(400).json({ status: "invalid signature" });
     }
 
-    const updatedOrder = await Order.findOneAndUpdate(
+    const order = await Order.findOneAndUpdate(
       { razorpay_order_id },
       {
-        razorpay_payment_id,
         payment_id: razorpay_payment_id,
         status: "paid",
       },
       { new: true }
     );
 
-    if (!updatedOrder) {
+    if (!order) {
       return res.status(404).json({ error: "Order not found" });
     }
 
     try {
       if (sheetsWebhookUrl) {
         await axios.post(sheetsWebhookUrl, {
-          orderId: updatedOrder.orderId,
-          razorpay_order_id: updatedOrder.razorpay_order_id,
-          razorpay_payment_id: updatedOrder.razorpay_payment_id,
-          payment_id: updatedOrder.payment_id,
-          productName: updatedOrder.productName,
-          name: updatedOrder.name,
-          contact: updatedOrder.contact,
-          email: updatedOrder.email,
-          address: updatedOrder.address,
-          pincode: updatedOrder.pincode,
-          jerseySize: updatedOrder.jerseySize,
-          jerseyNumber: updatedOrder.jerseyNumber,
-          jerseyName: updatedOrder.jerseyName,
-          amount: updatedOrder.amount,
-          status: updatedOrder.status,
-          createdAt: updatedOrder.createdAt,
-          updatedAt: updatedOrder.updatedAt,
+          orderId: order.orderId,
+          razorpay_order_id: order.razorpay_order_id,
+          payment_id: order.payment_id,
+          productName: order.productName,
+          name: order.name,
+          contact: order.contact,
+          email: order.email,
+          address: order.address,
+          pincode: order.pincode,
+          jerseySize: order.jerseySize,
+          jerseyNumber: order.jerseyNumber,
+          jerseyName: order.jerseyName,
+          amount: order.amount,
+          status: order.status,
+          createdAt: order.createdAt,
+          updatedAt: order.updatedAt,
         });
       }
     } catch (err) {
       console.log("Sheets failed but DB safe");
     }
 
-    res.json({ status: "payment verified", order: updatedOrder });
+    res.json({ status: "payment verified", order });
   } catch (err) {
     console.log(err);
     res.status(500).json({ error: "Error verifying payment" });
@@ -200,7 +220,7 @@ app.get("/orders", async (req, res) => {
     const orders = await Order.find().sort({ createdAt: -1 });
     res.json(orders);
   } catch (err) {
-    console.log(err);
+    console.error(err);
     res.status(500).json({ error: "Failed to fetch orders" });
   }
 });
