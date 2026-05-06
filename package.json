@@ -3,18 +3,18 @@
   "version": "1.0.0",
   "description": "",
   "keywords": [],
-  "homepage": "https://github.com/Sameer/crickart-website#readme",
+  "homepage": "https://github.com/sameerbhokare-code/aarambh-backend#readme",
   "bugs": {
-    "url": "https://github.com/Sameer/crickart-website/issues"
+    "url": "https://github.com/sameerbhokare-code/aarambh-backend/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Sameer/crickart-website.git"
+    "url": "git+https://github.com/sameerbhokare-code/aarambh-backend.git"
   },
   "license": "ISC",
   "author": "",
   "type": "commonjs",
-  "main": "index.js",
+  "main": "server.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node server.js"
